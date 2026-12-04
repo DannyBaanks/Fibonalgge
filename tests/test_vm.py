@@ -1,18 +1,35 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
 
 from fibonalgge.classic import MEM_SIZE, Machine, TailModel, load_cells, rotate
-from fibonalgge.experiment import default_corpus, run_case, terminal_parity
+from fibonalgge.experiment import default_corpus, resolve_repo_path, run_case, terminal_parity
 from fibonalgge.oracle import run_mb_ref
 
 ROOT = Path(__file__).resolve().parents[1]
-PUREEPOCH = (ROOT / "../Malbolge-PureEpoch").resolve()
-MB_REF = (ROOT / "../BolgeForge/mb_ref").resolve()
+
+
+PUREEPOCH = resolve_repo_path(ROOT, "../Malbolge-PureEpoch")
+
+
+def _mb_ref() -> Path:
+    override = os.environ.get("ISYCO_MB_REF")
+    if override:
+        return Path(override).expanduser().resolve()
+    for name in ("mb_ref.exe", "mb_ref"):
+        candidate = (ROOT / ".." / "BolgeForge" / name).resolve()
+        if candidate.is_file():
+            return candidate
+    return (ROOT / ".." / "BolgeForge" / ("mb_ref.exe" if os.name == "nt" else "mb_ref")).resolve()
+
+
+MB_REF = _mb_ref()
 
 
 class PrimitiveTests(unittest.TestCase):
@@ -40,7 +57,7 @@ class IndependentVMParityTests(unittest.TestCase):
         for name, budget in (("hello", 5000), ("truth_1", 2000), ("sort2", 5000), ("clock", 5000)):
             with self.subTest(case=name):
                 case = cases[name]
-                source = (ROOT / case.relative_path).read_bytes()
+                source = resolve_repo_path(ROOT, case.relative_path).read_bytes()
                 ours = Machine.from_source(source, case.payload)
                 theirs = reference.Machine(reference.load(source), case.payload)
                 for _ in range(budget):
@@ -58,7 +75,7 @@ class IndependentVMParityTests(unittest.TestCase):
 
     def test_hello_against_c_oracle(self) -> None:
         case = next(case for case in default_corpus() if case.name == "hello")
-        program = (ROOT / case.relative_path).resolve()
+        program = resolve_repo_path(ROOT, case.relative_path)
         oracle = run_mb_ref(MB_REF, program, case.payload, case.max_steps)
         machine = Machine.from_source(program.read_bytes(), case.payload)
         machine.run(case.max_steps)
@@ -68,7 +85,7 @@ class IndependentVMParityTests(unittest.TestCase):
 
     def test_initial_receipt_is_not_final_alias(self) -> None:
         case = next(case for case in default_corpus() if case.name == "hello")
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as directory:
+        with tempfile.TemporaryDirectory() as directory:
             result = run_case(ROOT, case, Path(directory), MB_REF)
         self.assertEqual(result["initial_memory_sha256"], result["checkpoints"][0]["memory_sha256"])
         self.assertNotEqual(result["initial_memory_sha256"], result["python"]["memory_sha256"])
