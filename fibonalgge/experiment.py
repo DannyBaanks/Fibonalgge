@@ -1,4 +1,4 @@
-"""MAL-E01: corpus, trazas, oráculo y falsación fuera de muestra."""
+﻿"""MAL-E01: corpus, trazas, orÃ¡culo y falsaciÃ³n fuera de muestra."""
 from __future__ import annotations
 
 from collections import Counter
@@ -10,15 +10,16 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import platform
 import random
-import resource
 import statistics
 import subprocess
 import time
 from typing import Callable, Iterable, Iterator, Sequence
 
 from .algebra import algebra_report, analyze_pair_graph, predict_trit, trit_sequence
+from .platform_metrics import max_rss_kib
 from .classic import (
     CRZ_TABLE,
     MEM_SIZE,
@@ -51,7 +52,7 @@ class CorpusCase:
 
 
 def default_corpus() -> list[CorpusCase]:
-    """Separación por programa; dos inputs de truth quedan en el mismo split."""
+    """SeparaciÃ³n por programa; dos inputs de truth quedan en el mismo split."""
     return [
         CorpusCase("hello", "../BolgeForge/reference/malbolge_org/hello_world.mal", "", "discovery", 5000),
         CorpusCase("sort2", "../Malbolge-PureEpoch/candidates/sort2_real.mal", "3231", "discovery", 5000),
@@ -65,6 +66,60 @@ def default_corpus() -> list[CorpusCase]:
         CorpusCase("rule90", "../Malbolge-PureEpoch/candidates/boss4_v3_ca.mal", "", "validation", 5000),
         CorpusCase("bottles", "../BolgeForge/reference/malbolge_org/99_bottles.mal", "", "validation", 20000),
     ]
+
+
+_SIBLING_ALIASES = {
+    # Sibling repos keep their real name; the alias tolerates local folders
+    # that carry a date suffix. One lookup, same file on Linux and Windows.
+    "Malbolge-PureEpoch": ("PureEpoch-2026-10-25",),
+}
+
+
+def environment_aliases(repo_root: Path) -> dict[str, Path]:
+    """Sibling repos feeding the corpus and the evidence, with aliases applied."""
+    siblings = {
+        "bolgeforge": "../BolgeForge",
+        "pureepoch": "../Malbolge-PureEpoch",
+        "database": "../MALBOLGE-MB-DATABASE",
+        "malbolge": "../MALBOLGE",
+    }
+    return {key: resolve_repo_path(repo_root, relative) for key, relative in siblings.items()}
+
+
+def mb_ref_path(repo_root: Path) -> Path:
+    """Binario del or�culo C; en Windows el ejecutable lleva sufijo .exe."""
+    root = resolve_repo_path(repo_root, "../BolgeForge")
+    for name in ("mb_ref", "mb_ref.exe"):
+        candidate = root / name
+        if candidate.exists():
+            return candidate
+    return root / ("mb_ref.exe" if os.name == "nt" else "mb_ref")
+
+
+def resolve_repo_path(repo_root: Path, relative_path: str | Path) -> Path:
+    """Resolve a corpus path against the repo root, tolerating folder aliases.
+
+    CrossPlatform-Parity contract: the same lookup returns the same file on
+    Linux and Windows. ``ISYCO_SIBLING_PATH_<NAME>`` overrides any sibling
+    component so a repo living outside the parent directory can be used.
+    """
+    path = Path(relative_path)
+    if path.is_absolute():
+        return path
+    parts = path.parts
+    for index, part in enumerate(parts):
+        if index == 0:
+            continue
+        override = os.environ.get(
+            "ISYCO_SIBLING_PATH_" + re.sub(r"[^A-Za-z0-9]+", "_", part).upper()
+        )
+        if override:
+            return Path(override).expanduser().resolve()
+        for alias in _SIBLING_ALIASES.get(part, ()):
+            candidate = repo_root.joinpath(*parts[:index], alias, *parts[index + 1 :])
+            if candidate.exists():
+                return candidate.resolve()
+    return (repo_root / path).resolve()
 
 
 def sha256_file(path: Path) -> str:
@@ -102,10 +157,10 @@ def git_provenance(path: Path) -> dict:
 def environment(repo_root: Path) -> dict:
     repos = {
         "fibonalgge": repo_root,
-        "bolgeforge": (repo_root / "../BolgeForge").resolve(),
-        "pureepoch": (repo_root / "../Malbolge-PureEpoch").resolve(),
-        "database": (repo_root / "../MALBOLGE-MB-DATABASE").resolve(),
-        "malbolge": (repo_root / "../MALBOLGE").resolve(),
+        "bolgeforge": resolve_repo_path(repo_root, "../BolgeForge"),
+        "pureepoch": resolve_repo_path(repo_root, "../Malbolge-PureEpoch"),
+        "database": resolve_repo_path(repo_root, "../MALBOLGE-MB-DATABASE"),
+        "malbolge": resolve_repo_path(repo_root, "../MALBOLGE"),
         "genealogy_parent": (repo_root / "..").resolve(),
     }
     oracle = repos["bolgeforge"] / "mb_ref"
@@ -149,7 +204,7 @@ def pilot(repo_root: Path, cases: Sequence[CorpusCase]) -> dict:
         for y in range(3):
             memory_cases.append((f"uniform_{x}{y}", [x * uniform, y * uniform]))
     for case in cases:
-        source = (repo_root / case.relative_path).read_bytes()
+        source = resolve_repo_path(repo_root, case.relative_path).read_bytes()
         memory_cases.append((case.name, load_cells(source)))
     memory_mismatches = []
     memory_hashes = []
@@ -168,8 +223,8 @@ def pilot(repo_root: Path, cases: Sequence[CorpusCase]) -> dict:
             "equal": actual == expected,
         })
 
-    # Comparación de trabajo para la última celda de una cola casi completa.
-    # La revisión adversarial fijó el período desde G0: bastan seis palabras.
+    # ComparaciÃ³n de trabajo para la Ãºltima celda de una cola casi completa.
+    # La revisiÃ³n adversarial fijÃ³ el perÃ­odo desde G0: bastan seis palabras.
     cells = [33, 34]
     tail_cells = MEM_SIZE - len(cells)
     def conventional_last() -> int:
@@ -224,7 +279,7 @@ def pilot(repo_root: Path, cases: Sequence[CorpusCase]) -> dict:
             "random_access_cache_cells": 6,
             "generative_seed_cells": 2,
             "tail_to_cache_ratio": tail_cells / 6,
-            "note": "La tabla crz y el algoritmo compartidos no se contabilizan como ahorro; no es un claim de compresión universal.",
+            "note": "La tabla crz y el algoritmo compartidos no se contabilizan como ahorro; no es un claim de compresiÃ³n universal.",
         },
         "wall_seconds": time.perf_counter() - started,
         "classification": "DEMONSTRATED" if not trit_mismatches and not memory_mismatches else "FALSIFIED",
@@ -236,7 +291,7 @@ def _snapshot(machine: Machine) -> bytes:
 
 
 def terminal_parity(python_terminal: str, oracle: dict) -> bool:
-    """Exige la misma causa concreta de STALL, no sólo el exit code 3."""
+    """Exige la misma causa concreta de STALL, no sÃ³lo el exit code 3."""
     if python_terminal in {"NONPRINTABLE_PC", "INVALID_ENCRYPTION"}:
         return oracle["terminal"] == "STALL" and oracle["stderr_utf8"].startswith(python_terminal + ":")
     return python_terminal == oracle["terminal"]
@@ -249,10 +304,10 @@ def run_case(repo_root: Path, case: CorpusCase, run_dir: Path, oracle_path: Path
     cells = load_cells(source)
     model = TailModel.from_cells(cells)
     initial = model.fill_memory()
-    # La VM usa el modelo rápido, pero cada programa se compara íntegramente con el literal.
+    # La VM usa el modelo rÃ¡pido, pero cada programa se compara Ã­ntegramente con el literal.
     naive = naive_memory(cells)
     if initial != naive:
-        raise AssertionError(f"inicialización divergente en {case.name}")
+        raise AssertionError(f"inicializaciÃ³n divergente en {case.name}")
     initial_memory_sha256 = memory_sha256(initial)
     machine = Machine(mem=initial.copy(), payload=case.payload)
     trace_path = run_dir / "traces" / f"{case.name}.jsonl.gz"
@@ -337,7 +392,7 @@ def run_case(repo_root: Path, case: CorpusCase, run_dir: Path, oracle_path: Path
         "checkpoint_interval": checkpoint_interval,
         "checkpoints": checkpoints,
         "wall_seconds": time.perf_counter() - started,
-        "process_max_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        "process_max_rss_kib": max_rss_kib(),
     }
 
 
@@ -437,7 +492,7 @@ def _score(model: dict, sequences: dict[str, list], alignment_order: int | None 
         case_correct = case_total = 0
         for index in range(order, len(sequence)):
             if model["name"] in {"fibonacci_mod3", "crazy_recurrence_mod3", "linear_mod3", "increment_mod94"}:
-                # Estas familias no necesitan entrenamiento, pero sí dos/uno valores previos.
+                # Estas familias no necesitan entrenamiento, pero sÃ­ dos/uno valores previos.
                 pass
             expected = sequence[index]
             actual = _predict(model, sequence, index)
@@ -611,7 +666,7 @@ def analyze_traces(run_dir: Path, case_results: Sequence[dict]) -> dict:
             "validation_transition_counts": validation_counts,
             "validation_largest_two_transition_share": largest_two / validation_total if validation_total else None,
             "models": models,
-            "selection_control": "27 recurrencias lineales se seleccionan sólo en discovery; validation se evalúa una vez. Todos los modelos se ajustan y puntúan desde el tercer valor para compartir denominador. El control nulo baraja cada programa con semilla SHA-256 MAL-E01/null-v1. No se afirma significancia ni universalidad.",
+            "selection_control": "27 recurrencias lineales se seleccionan sÃ³lo en discovery; validation se evalÃºa una vez. Todos los modelos se ajustan y puntÃºan desde el tercer valor para compartir denominador. El control nulo baraja cada programa con semilla SHA-256 MAL-E01/null-v1. No se afirma significancia ni universalidad.",
         }
     report["register_local_rules"] = analyze_register_rules(run_dir, case_results)
     report["a_persistence_mechanism"] = analyze_a_persistence_mechanism(run_dir, case_results)
@@ -633,7 +688,7 @@ def run_all(repo_root: Path, run_id: str | None = None) -> dict:
         raise FileExistsError(f"no se sobrescribe evidencia: {run_dir}")
     run_dir.mkdir(parents=True)
     cases = default_corpus()
-    oracle_path = (repo_root / "../BolgeForge/mb_ref").resolve()
+    oracle_path = mb_ref_path(repo_root)
     env = environment(repo_root)
     pilot_result = pilot(repo_root, cases)
     case_results = []
@@ -648,7 +703,7 @@ def run_all(repo_root: Path, run_id: str | None = None) -> dict:
         "configuration": {
             "classic_memory_cells": MEM_SIZE,
             "corpus": [asdict(case) for case in cases],
-            "split": "programa completo; ningún paso de validation participa en ajuste",
+            "split": "programa completo; ningÃºn paso de validation participa en ajuste",
             "checkpoint_interval": 5000,
             "oracle": str(oracle_path),
         },
@@ -659,10 +714,11 @@ def run_all(repo_root: Path, run_id: str | None = None) -> dict:
         "gates": {
             "semantic_integrity": all(case["parity"]["pass"] for case in case_results) and pilot_result["memory_parity"]["pass"],
             "mathematical_reproducibility": pilot_result["trit_prediction"]["pass"] and pilot_result["memory_parity"]["pass"],
-            "out_of_sample_note": "Las métricas están en execution_analysis; ningún accuracy aislado se promociona a transformación exacta.",
+            "out_of_sample_note": "Las mÃ©tricas estÃ¡n en execution_analysis; ningÃºn accuracy aislado se promociona a transformaciÃ³n exacta.",
         },
-        "process_max_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        "process_max_rss_kib": max_rss_kib(),
     }
     write_json(run_dir / "RESULTS.json", result)
     write_json(repo_root / "RESULTS.json", result)
     return result
+
