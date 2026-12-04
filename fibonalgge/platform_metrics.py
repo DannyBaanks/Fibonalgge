@@ -40,8 +40,16 @@ def _windows_max_rss_kib() -> int:
 
     counters = PROCESS_MEMORY_COUNTERS()
     counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
-    process = ctypes.windll.kernel32.GetCurrentProcess()
-    ok = ctypes.windll.psapi.GetProcessMemoryInfo(
+    get_current_process = ctypes.windll.kernel32.GetCurrentProcess
+    get_current_process.argtypes = []
+    get_current_process.restype = wintypes.HANDLE
+    get_process_memory_info = ctypes.windll.psapi.GetProcessMemoryInfo
+    get_process_memory_info.argtypes = [
+        wintypes.HANDLE, ctypes.POINTER(PROCESS_MEMORY_COUNTERS), wintypes.DWORD
+    ]
+    get_process_memory_info.restype = wintypes.BOOL
+    process = get_current_process()
+    ok = get_process_memory_info(
         process, ctypes.byref(counters), counters.cb
     )
     if not ok:

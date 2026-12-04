@@ -3,13 +3,12 @@ from __future__ import annotations
 import importlib.util
 import os
 from pathlib import Path
-import re
 import sys
 import tempfile
 import unittest
 
 from fibonalgge.classic import MEM_SIZE, Machine, TailModel, load_cells, rotate
-from fibonalgge.experiment import default_corpus, resolve_repo_path, run_case, terminal_parity
+from fibonalgge.experiment import default_corpus, mb_ref_path, resolve_repo_path, run_case, terminal_parity
 from fibonalgge.oracle import run_mb_ref
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,11 +21,7 @@ def _mb_ref() -> Path:
     override = os.environ.get("ISYCO_MB_REF")
     if override:
         return Path(override).expanduser().resolve()
-    for name in ("mb_ref.exe", "mb_ref"):
-        candidate = (ROOT / ".." / "BolgeForge" / name).resolve()
-        if candidate.is_file():
-            return candidate
-    return (ROOT / ".." / "BolgeForge" / ("mb_ref.exe" if os.name == "nt" else "mb_ref")).resolve()
+    return mb_ref_path(ROOT)
 
 
 MB_REF = _mb_ref()
